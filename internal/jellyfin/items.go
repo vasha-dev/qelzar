@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"errors"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -1016,7 +1017,12 @@ func (s *Server) deleteItems(c *Ctx) error {
 			files = []*store.Item{it}
 		}
 		for _, f := range files {
+			s.hls.release(f.ID)
 			if err := os.Remove(f.Path); err != nil && !os.IsNotExist(err) {
+				var pe *os.PathError
+				if errors.As(err, &pe) {
+					err = pe.Err
+				}
 				return fail(500, "Cannot delete "+filepath.Base(f.Path)+": "+err.Error())
 			}
 			for _, st := range f.Streams {

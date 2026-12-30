@@ -93,6 +93,18 @@ func (ss *sessions) expire(ctx context.Context) {
 	}
 }
 
+// Playing reports whether someone is watching something.
+func (s *Server) Playing() bool {
+	s.sessions.mu.Lock()
+	defer s.sessions.mu.Unlock()
+	for _, x := range s.sessions.byID {
+		if x.item != "" && !x.play.IsPaused {
+			return true
+		}
+	}
+	return false
+}
+
 func (ss *sessions) dto(x *session, uid string) M {
 	if x == nil {
 		return nil

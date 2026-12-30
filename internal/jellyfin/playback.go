@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/vasha-dev/qelzar/internal/library"
+	"github.com/vasha-dev/qelzar/internal/proc"
 	"github.com/vasha-dev/qelzar/internal/store"
 )
 
@@ -673,7 +673,7 @@ func (s *Server) videoStream(c *Ctx) error {
 	at := float64(c.Int64("startTimeTicks")) / 1e7
 	args := append(j.input(at), j.codecs(s, at)...)
 	args = append(append(args, format...), "pipe:1")
-	cmd := exec.CommandContext(c.R.Context(), s.Lib.FFmpeg, args...)
+	cmd := proc.CommandContext(c.R.Context(), s.Lib.FFmpeg, args...)
 	cmd.Stdout = c.W
 	var log tail
 	cmd.Stderr = &log

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,6 +40,7 @@ type progress struct {
 	HasInfo     bool
 	Size, Done  int64
 	Sent, Recvd int64
+	Checking    bool // still finding out what an earlier run has left behind
 	Peers       int
 	Seeders     int
 }
@@ -226,6 +228,7 @@ func (e *engine) progress(hash string) (progress, bool) {
 		}
 	}
 	p.Size, p.Done = t.Length(), t.BytesCompleted()
+	p.Checking = slices.ContainsFunc(t.PieceStateRuns(), func(r torrent.PieceStateRun) bool { return !r.Ok })
 	return p, true
 }
 
@@ -261,6 +264,18 @@ func (e *engine) remove(hash string) {
 	e.mu.Lock()
 	delete(e.ready, hash)
 	e.mu.Unlock()
-	os.RemoveAll(filepath.Join(e.dir, h.HexString()))
 	os.Remove(e.metaFile(h.HexString()))
+	dir := filepath.Join(e.dir, h.HexString())
+	if os.RemoveAll(dir) != nil {
+		// Windows keeps files that are still being closed.
+		go func() {
+			for range 20 {
+				time.Sleep(time.Second)
+				if e.get(hash) != nil || os.RemoveAll(dir) == nil {
+					return
+				}
+			}
+			slog.Warn("cannot delete a finished torrent", "folder", dir)
+		}()
+	}
 }

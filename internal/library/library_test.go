@@ -3,7 +3,9 @@ package library
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +41,29 @@ func TestWikipediaSearch(t *testing.T) {
 	}
 	if got[0].Name != "Metropolis" || got[0].Year != 1927 || got[1].Name != "Bunny" || got[1].Year != 2008 || got[1].Overview != "About a bunny." {
 		t.Errorf("films = %+v", got)
+	}
+}
+
+func TestLookupSurvivesHangUp(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls++; calls == 1 {
+			c, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			c.(*net.TCPConn).SetLinger(0) // resets the connection
+			c.Close()
+			return
+		}
+		io.WriteString(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+	m := &Metadata{Client: srv.Client()}
+	var v struct{ OK bool }
+	if err := m.getJSON(context.Background(), srv.URL, nil, &v); err != nil || !v.OK || calls != 2 {
+		t.Errorf("%v after %d calls: %v", v, calls, err)
 	}
 }
 

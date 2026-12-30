@@ -15,9 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
+	"sync/atomic"
 	"time"
 
+	"github.com/vasha-dev/qelzar/internal/proc"
 	"github.com/vasha-dev/qelzar/internal/store"
 )
 
@@ -39,7 +40,7 @@ const (
 type transcoder struct {
 	s        *Server
 	dir      string
-	tonemap  bool
+	tonemap  func() bool // whether ffmpeg can turn HDR into normal video
 	mu       sync.Mutex
 	jobs     map[string]*hlsJob
 	keys     map[string][]float64
@@ -69,6 +70,7 @@ type hlsJob struct {
 	// The current ffmpeg run. Each writes to its own folder, so that its files
 	// cannot be confused with those of an earlier one.
 	cmd    *exec.Cmd
+	killed *atomic.Bool // whether we ended it, rather than some error
 	runs   int
 	runDir string
 	next   int // the segment being written
@@ -102,9 +104,12 @@ func (t *transcoder) init(s *Server) {
 	t.s, t.dir = s, filepath.Join(s.CacheDir, "transcodes")
 	t.jobs, t.keys, t.keyLocks = map[string]*hlsJob{}, map[string][]float64{}, map[string]*sync.Mutex{}
 	os.RemoveAll(t.dir) // left over from an earlier run
-	if out, err := exec.Command(s.Lib.FFmpeg, "-hide_banner", "-filters").Output(); err == nil {
-		t.tonemap = strings.Contains(string(out), " zscale ") && strings.Contains(string(out), " tonemap ")
-	}
+	t.tonemap = sync.OnceValue(func() bool {
+		out, _ := proc.Command(s.Lib.FFmpeg, "-hide_banner", "-filters").Output()
+		return strings.Contains(string(out), " zscale ") && strings.Contains(string(out), " tonemap ")
+	})
+	// The first run of ffmpeg can take many seconds while Windows inspects it.
+	go t.tonemap()
 	go func() {
 		tick := time.NewTicker(2 * time.Second)
 		defer tick.Stop()
@@ -221,7 +226,7 @@ func (j *job) codecs(s *Server, at float64) []string {
 			filters = append(filters, "yadif")
 		}
 		filters = append(filters, fmt.Sprintf("scale=%d:%d", j.width, j.height), "setsar=1")
-		if rng, _ := video.Range(); rng == "HDR" && s.hls.tonemap {
+		if rng, _ := video.Range(); rng == "HDR" && s.hls.tonemap() {
 			filters = append(filters, "zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709", "tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv")
 		}
 		filters = append(filters, "format=yuv420p")
@@ -239,7 +244,7 @@ func (j *job) codecs(s *Server, at float64) []string {
 						}
 					}
 				}
-				esc := strings.NewReplacer(`\`, `\\\\`, `'`, `\\\'`, `:`, `\\:`, `,`, `\,`, `[`, `\[`, `]`, `\]`, `;`, `\;`).Replace(path)
+				esc := strings.NewReplacer(`\`, `\\\\`, `'`, `\\\'`, `:`, `\\:`, `,`, `\,`, `[`, `\[`, `]`, `\]`, `;`, `\;`).Replace(filepath.ToSlash(path))
 				// The filter reads the subtitles itself and matches them against frame
 				// times, which start at zero in every run.
 				chain = fmt.Sprintf("setpts=PTS+%[1]s/TB,subtitles=filename=%[2]s:si=%[3]d,setpts=PTS-%[1]s/TB,%[4]s", secs(at), esc, rel, chain)
@@ -326,7 +331,7 @@ func (t *transcoder) keyframes(ctx context.Context, it *store.Item) ([]float64, 
 	var ks []float64
 	if b, err := os.ReadFile(file); err != nil || json.Unmarshal(b, &ks) != nil {
 		video := stream(it, "Video", nil)
-		cmd := exec.CommandContext(ctx, t.s.Lib.FFprobe, "-v", "error", "-select_streams", strconv.Itoa(video.Index), "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "csv=p=0", "file:"+it.Path)
+		cmd := proc.CommandContext(ctx, t.s.Lib.FFprobe, "-v", "error", "-select_streams", strconv.Itoa(video.Index), "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "csv=p=0", "file:"+it.Path)
 		out, err := cmd.StdoutPipe()
 		if err != nil {
 			return nil, err
@@ -430,6 +435,23 @@ func (t *transcoder) stop(session string) {
 	}
 }
 
+// release ends all conversions of an item. Windows does not delete files that
+// are being read.
+func (t *transcoder) release(item string) {
+	t.mu.Lock()
+	var jobs []*hlsJob
+	for k, j := range t.jobs {
+		if j.it.ID == item {
+			delete(t.jobs, k)
+			jobs = append(jobs, j)
+		}
+	}
+	t.mu.Unlock()
+	for _, j := range jobs {
+		j.close()
+	}
+}
+
 func (t *transcoder) info(session string) M {
 	if session == "" {
 		return nil
@@ -465,6 +487,7 @@ func (j *hlsJob) close() {
 func (j *hlsJob) kill() {
 	if j.cmd != nil {
 		j.harvest()
+		j.killed.Store(true)
 		j.cmd.Process.Kill()
 		<-j.done
 		j.cmd, j.paused = nil, false
@@ -504,9 +527,9 @@ func (j *hlsJob) pace() {
 		return
 	}
 	if ahead := j.next - j.wanted; !j.paused && ahead > maxAhead {
-		j.paused = j.cmd.Process.Signal(syscall.SIGSTOP) == nil
+		j.paused = proc.Suspend(j.cmd.Process) == nil
 	} else if j.paused && ahead < maxAhead/2 {
-		j.paused = j.cmd.Process.Signal(syscall.SIGCONT) != nil
+		j.paused = proc.Resume(j.cmd.Process) != nil
 	}
 }
 
@@ -541,19 +564,19 @@ func (j *hlsJob) run(s *Server, n int) error {
 		args = append(args, "-segment_time", "1000000")
 	}
 	args = append(args, filepath.Join(j.runDir, "%d.ts"))
-	cmd := exec.Command(s.Lib.FFmpeg, args...)
+	cmd := proc.Command(s.Lib.FFmpeg, args...)
 	log := &tail{}
 	cmd.Stderr = log
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	done := make(chan struct{})
-	j.cmd, j.done, j.next, j.err = cmd, done, n, nil
+	proc.Tie(cmd.Process)
+	done, killed := make(chan struct{}), new(atomic.Bool)
+	j.cmd, j.killed, j.done, j.next, j.err = cmd, killed, done, n, nil
 	go func() {
-		// A killed ffmpeg has no exit code; only real failures are worth a report.
 		if err := cmd.Wait(); err != nil {
 			j.err = fmt.Errorf("ffmpeg: %w: %s", err, log.String())
-			if cmd.ProcessState.ExitCode() > 0 {
+			if !killed.Load() {
 				s.Log.Error("conversion failed", "path", j.it.Path, "err", j.err)
 			}
 		}

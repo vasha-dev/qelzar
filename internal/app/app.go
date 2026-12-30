@@ -10,16 +10,19 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/vasha-dev/qelzar/internal/downloads"
 	"github.com/vasha-dev/qelzar/internal/jellyfin"
 	"github.com/vasha-dev/qelzar/internal/library"
+	"github.com/vasha-dev/qelzar/internal/proc"
 	"github.com/vasha-dev/qelzar/internal/release"
 	"github.com/vasha-dev/qelzar/internal/sites"
 	"github.com/vasha-dev/qelzar/internal/store"
@@ -45,6 +48,17 @@ func (a *App) Init(ctx context.Context) error {
 }
 
 func (a *App) Close() { a.dl.Close() }
+
+// Busy reports whether a download or a film would be cut off if the computer
+// went to sleep.
+func (a *App) Busy() bool {
+	for _, d := range a.dl.Downloads() {
+		if d.State == downloads.Fetching || d.State == downloads.Active {
+			return true
+		}
+	}
+	return a.JF.Playing()
+}
 
 type access int
 
@@ -125,6 +139,18 @@ func (a *App) Handler() http.Handler {
 	return mux
 }
 
+var webTypes = map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+	".json": "application/json", ".txt": "text/plain; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon",
+	".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".wasm": "application/wasm"}
+
+func init() {
+	// Otherwise Windows takes them from the registry, where other programs may
+	// have changed them.
+	for ext, t := range webTypes {
+		mime.AddExtensionType(ext, t)
+	}
+}
+
 // serveUI serves the web UI. Files in UIDir replace the built-in ones, so a
 // customised UI only needs to contain what differs.
 func (a *App) serveUI(w http.ResponseWriter, r *http.Request) {
@@ -145,8 +171,7 @@ func (a *App) serveUI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := w.Header()
-	h.Set("Content-Type", map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-		".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}[path.Ext(name)])
+	h.Set("Content-Type", webTypes[path.Ext(name)])
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data:; media-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'")
@@ -347,6 +372,7 @@ func (a *App) routes(route func(string, access, func(*call) (any, error))) {
 		}
 		return a.settings(), nil
 	})
+	route("GET /qelzar/folders", admin, func(c *call) (any, error) { return folders(c.r.FormValue("path")) })
 	route("POST /qelzar/libraries", admin, func(c *call) (any, error) {
 		var b struct {
 			Name, Type, Path string
@@ -367,6 +393,61 @@ func (a *App) routes(route func(string, access, func(*call) (any, error))) {
 		}
 		return map[string]string{"id": l.ID}, nil
 	})
+}
+
+type folder struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// folders lists what is inside a folder, or the disks when path is empty.
+func folders(at string) (any, error) {
+	out := struct {
+		Path string `json:"path"`
+		// One level up: "" for the list of disks, nil at the very top.
+		Parent  *string  `json:"parent"`
+		Folders []folder `json:"folders"`
+		// Where to put films if there is no folder for them yet.
+		Suggest string `json:"suggest"`
+		Sep     string `json:"sep"`
+	}{Folders: []folder{}, Sep: string(filepath.Separator)}
+	if home, err := os.UserHomeDir(); err == nil {
+		out.Suggest = filepath.Join(home, map[bool]string{true: "Videos", false: "media"}[runtime.GOOS == "windows"])
+	}
+	drives := proc.Drives()
+	if at == "" && len(drives) == 1 {
+		at = drives[0]
+	}
+	if at == "" {
+		for _, d := range drives {
+			out.Folders = append(out.Folders, folder{d, d})
+		}
+		return out, nil
+	}
+	if !filepath.IsAbs(at) {
+		return nil, badRequest("That is not a full path.")
+	}
+	at = filepath.Clean(at)
+	ents, err := os.ReadDir(at)
+	if err != nil {
+		return nil, badRequest("This folder cannot be opened.")
+	}
+	out.Path = at
+	if up := filepath.Dir(at); up != at {
+		out.Parent = &up
+	} else if len(drives) > 1 {
+		out.Parent = new(string)
+	}
+	for _, e := range ents {
+		p := filepath.Join(at, e.Name())
+		if proc.Hidden(e) {
+			continue
+		}
+		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+			out.Folders = append(out.Folders, folder{e.Name(), p})
+		}
+	}
+	return out, nil
 }
 
 func (a *App) settings() map[string]any {

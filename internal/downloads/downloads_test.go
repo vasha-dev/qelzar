@@ -228,3 +228,50 @@ search:
 		t.Errorf("library = %v", n)
 	}
 }
+
+// After a restart, what is already there gets checked again. That must not look
+// like a download that starts over, nor count as speed.
+func TestCheckingAfterRestart(t *testing.T) {
+	const size, had = 16 << 20, 12 << 20
+	tmp := t.TempDir()
+	seed, dir := filepath.Join(tmp, "Film"), filepath.Join(tmp, "torrents")
+	data := bytes.Repeat([]byte("a film, in bytes"), size/16)
+	os.MkdirAll(seed, 0o755)
+	os.WriteFile(filepath.Join(seed, "film.mkv"), data, 0o644)
+	file := torrentOf(t, "http://127.0.0.1:1", seed)
+	mi, err := metainfo.Load(bytes.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := mi.HashInfoBytes().HexString()
+
+	set := DefaultSettings()
+	set.Port = 47114
+	e, err := newEngine(dir, set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.close()
+	os.WriteFile(e.metaFile(hash), file, 0o644)
+	part := filepath.Join(dir, hash, "Film", "film.mkv.part")
+	os.MkdirAll(filepath.Dir(part), 0o755)
+	os.WriteFile(part, data[:had], 0o644)
+
+	m := &Manager{engine: e, settings: set}
+	d := &Download{Hash: hash, State: Active, Size: size, Done: had, Moved: time.Now()}
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(time.Millisecond) {
+		m.follow(d)
+		if d.Done < had || d.Speed > 0 {
+			t.Fatalf("while checking: %d of %d bytes, %d bytes/s", d.Done, had, d.Speed)
+		}
+		if p, ok := e.progress(hash); ok && p.HasInfo && !p.Checking {
+			if p.Done != had {
+				t.Errorf("found %d bytes, want %d", p.Done, had)
+			}
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the check does not end")
+		}
+	}
+}

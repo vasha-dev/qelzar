@@ -12,10 +12,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/vasha-dev/qelzar/internal/library"
+	"github.com/vasha-dev/qelzar/internal/proc"
 	"github.com/vasha-dev/qelzar/internal/release"
 	"github.com/vasha-dev/qelzar/internal/sites"
 	"github.com/vasha-dev/qelzar/internal/store"
@@ -119,7 +119,7 @@ type Download struct {
 
 	sentBefore int64
 	retryAt    time.Time
-	lastDone   int64
+	lastRecvd  int64
 	lastAt     time.Time
 }
 
@@ -740,15 +740,18 @@ func (m *Manager) follow(d *Download) bool {
 		}
 	}
 	d.Size = p.Size
-	if p.Done > d.Done {
+	if p.Done > d.Done || p.Checking {
 		d.Moved = now
 	}
-	d.Done = p.Done
-	if dt := now.Sub(d.lastAt).Seconds(); !d.lastAt.IsZero() && dt > 0 {
-		d.Speed = int64(0.6*float64(d.Speed) + 0.4*float64(max(d.Done-d.lastDone, 0))/dt)
+	// Until everything is checked, what was there before is the better guess.
+	if p.Done > d.Done || !p.Checking {
+		d.Done = p.Done
 	}
-	d.lastDone, d.lastAt = d.Done, now
-	if d.Size > 0 && d.Done >= d.Size {
+	if dt := now.Sub(d.lastAt).Seconds(); !d.lastAt.IsZero() && dt > 0 {
+		d.Speed = int64(0.6*float64(d.Speed) + 0.4*float64(max(p.Recvd-d.lastRecvd, 0))/dt)
+	}
+	d.lastRecvd, d.lastAt = p.Recvd, now
+	if p.Size > 0 && p.Done >= p.Size {
 		return now.After(d.retryAt)
 	}
 	if now.Sub(d.Moved) > stallTimeout {
@@ -759,9 +762,8 @@ func (m *Manager) follow(d *Download) bool {
 
 func freeSpace(path string) int64 {
 	for {
-		var st syscall.Statfs_t
-		if syscall.Statfs(path, &st) == nil {
-			return int64(st.Bavail) * int64(st.Bsize)
+		if free, _, err := proc.Space(path); err == nil {
+			return free
 		}
 		up := filepath.Dir(path)
 		if up == path {

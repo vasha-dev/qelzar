@@ -120,25 +120,56 @@ async function downloads() {
 
 const KINDS = { movies: 'Films', tvshows: 'Series', homevideos: 'Other videos' };
 
-export function libraryForm(done, brief) {
+const FOLDERS = { movies: 'Films', tvshows: 'Series', homevideos: 'Videos' };
+
+// Lets the user click through the folders of the server.
+async function browse(start, choose) {
+  const box = h('div', { class: 'stack', style: 'gap:10px' });
+  const d = modal('Choose a folder', box);
+  const show = async (path) => {
+    let r;
+    try { r = await qz('folders', { query: { path } }); } catch (e) { if (!path) throw e; toast(e.message); return; }
+    const row = (label, i, to) => h('button', { type: 'button', class: 'folder', onclick: action(() => show(to)) }, icon(i, 19), h('span', { class: 'break' }, label));
+    box.replaceChildren(h('strong', { class: 'break' }, r.path || 'Disks of the server'),
+      h('div', { class: 'folders' }, r.parent !== null && row('Up one level', 'arrow-left', r.parent), r.folders.map((f) => row(f.name, 'folder', f.path)),
+        !r.folders.length && h('p', { class: 'muted small', style: 'padding:10px 14px' }, 'There are no folders in here.')),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', disabled: !r.path, onclick: () => { choose(r.path); d.close(); } }, 'Use this folder')));
+    box.querySelector('button')?.focus({ focusVisible: false });
+  };
+  // Start from the closest folder that exists.
+  const parts = start.split(/(?<=[\\/])/);
+  while (parts.length) {
+    const path = parts.join('');
+    if (await qz('folders', { query: { path } }).then(() => true, () => false)) { await show(path); return; }
+    parts.pop();
+  }
+  await show('');
+}
+
+export async function libraryForm(done, brief) {
+  const { suggest, sep } = await qz('folders');
   const name = h('input', { name: 'name', required: true, value: KINDS.movies });
-  const path = h('input', { name: 'path', required: true, placeholder: '/srv/media/films', autocapitalize: 'off', spellcheck: 'false' });
-  const kind = (k, i, text) => h('label', null, h('input', { type: 'radio', name: 'type', value: k, checked: k === 'movies', onchange: () => {
+  const suggestion = (k) => `${suggest}${sep}${FOLDERS[k]}`;
+  const path = h('input', { name: 'path', required: true, 'aria-label': 'Folder', value: suggestion('movies'), autocapitalize: 'off', spellcheck: 'false' });
+  let kindNow = 'movies';
+  const kind = (k, i) => h('label', null, h('input', { type: 'radio', name: 'type', value: k, checked: k === 'movies', onchange: () => {
     if (Object.values(KINDS).includes(name.value)) name.value = KINDS[k];
-    path.placeholder = `/srv/media/${{ movies: 'films', tvshows: 'series', homevideos: 'videos' }[k]}`;
-  } }), h('strong', { class: 'row', style: 'gap:8px' }, icon(i, 18), KINDS[k]), text && h('span', null, text));
+    if (!path.value || path.value === suggestion(kindNow)) path.value = suggestion(k);
+    kindNow = k;
+  } }), h('strong', { class: 'row', style: 'gap:8px' }, icon(i, 18), KINDS[k]));
   return h('form', { class: 'form', onsubmit: action(async (e) => {
     const v = data(e.target);
     await qz('libraries', { method: 'POST', body: { name: v.name, type: v.type, path: v.path, create: true } });
     await done();
   }) }, h('fieldset', { class: 'choices' }, kind('movies', 'film'), kind('tvshows', 'tv'), !brief && kind('homevideos', 'video')),
-  field('Folder on the server', path), h('p', { class: 'muted small', style: 'margin-top:-8px' }, 'It is created if it does not exist. On WSL, Windows drives are under /mnt, such as /mnt/d/Films.'),
+  h('div', { class: 'stack', style: 'gap:7px' }, h('span', { class: 'muted small' }, 'Folder'), h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('div', { class: 'grow' }, path), button('Browse', () => browse(path.value, (p) => { path.value = p; }))),
+    h('p', { class: 'muted small' }, 'Use one you already have, or keep this one and it will be created.')),
   brief ? h('div', { hidden: true }, name) : field('Name', name), h('div', null, h('button', { class: 'primary', style: brief ? 'width:100%' : null }, brief ? 'Continue' : 'Add library')));
 }
 
 async function libraries() {
   const s = await qz('settings');
-  const add = () => { const d = modal('Add a library', libraryForm(async () => { d.close(); toast('Library added. Looking for files.'); await rebuild(); })); };
+  const add = async () => { const d = modal('Add a library', await libraryForm(async () => { d.close(); toast('Library added. Looking for files.'); await rebuild(); })); };
   return [h('section', { class: 'panel' }, intro('Libraries', s.scanning ? 'Looking for new files right now.' : 'New files are found every hour, and right after a download.', button('Add a library', add, s.libraries.length ? 'sm' : 'sm primary')),
     s.libraries.length > 0 && h('div', { class: 'list' }, s.libraries.map((l) => h('div', { class: 'item' }, icon({ movies: 'film', tvshows: 'tv' }[l.type] || 'video', 22),
       h('div', { class: 'info', style: 'flex-basis:0' }, h('strong', null, l.name), h('span', { class: 'muted small break' }, `${l.files} ${l.files === 1 ? 'video' : 'videos'} in ${(l.paths || []).join(', ')}`)),

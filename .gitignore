@@ -3,3 +3,4 @@
 /data/
 *.test
 .DS_Store
+/rsrc_windows_*.syso

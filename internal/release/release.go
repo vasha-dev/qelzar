@@ -51,6 +51,7 @@ var (
 	reLeadTag  = regexp.MustCompile(`^\s*\[[^\]]*\]\s*`)
 	reNonAlnum = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 	reUnsafe   = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]+`)
+	reDevice   = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)`) // names Windows reserves
 	reExtra    = regexp.MustCompile(`(?i)(^|[\s._\-/])(sample|trailer|featurette|behindthescenes|deleted|interview|extras?)([\s._\-/]|$)`)
 )
 
@@ -202,6 +203,9 @@ func SafeName(s string) string {
 	if s = strings.Trim(s, " ."); s == "" {
 		return "Unknown"
 	}
+	if reDevice.MatchString(s) {
+		return "_" + s
+	}
 	return s
 }
 
@@ -213,4 +217,4 @@ func IsVideo(ext string) bool    { return videoExt[strings.ToLower(ext)] }
 func IsSubtitle(ext string) bool { return subExt[strings.ToLower(ext)] }
 
 // IsExtra reports whether a path (relative to its title folder) is a sample or bonus clip.
-func IsExtra(rel string) bool { return reExtra.MatchString(rel) }
+func IsExtra(rel string) bool { return reExtra.MatchString(strings.ReplaceAll(rel, `\`, "/")) }

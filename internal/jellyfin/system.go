@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vasha-dev/qelzar/internal/library"
+	"github.com/vasha-dev/qelzar/internal/proc"
 	"github.com/vasha-dev/qelzar/internal/store"
 )
 
@@ -321,7 +322,7 @@ func (s *Server) systemRoutes() {
 					dir = fi.IsDir()
 				}
 			}
-			if strings.HasPrefix(e.Name(), ".") || (dir && !c.Bool("includeDirectories", false)) || (!dir && !c.Bool("includeFiles", false)) {
+			if proc.Hidden(e) || (dir && !c.Bool("includeDirectories", false)) || (!dir && !c.Bool("includeFiles", false)) {
 				continue
 			}
 			t := "File"
@@ -333,10 +334,14 @@ func (s *Server) systemRoutes() {
 		return c.JSON(out)
 	}))
 	add(public, "GET", "/Environment/Drives", s.unlessSetUp(func(c *Ctx) error {
-		return c.JSON([]M{{"Name": "/", "Path": "/", "Type": "Directory"}})
+		out := []M{}
+		for _, d := range proc.Drives() {
+			out = append(out, M{"Name": d, "Path": d, "Type": "Directory"})
+		}
+		return c.JSON(out)
 	}))
 	add(public, "GET", "/Environment/ParentPath", s.unlessSetUp(func(c *Ctx) error { return c.JSON(filepath.Dir(c.Q("path"))) }))
-	add(public, "GET", "/Environment/DefaultDirectoryBrowser", s.unlessSetUp(func(c *Ctx) error { return c.JSON(M{"Path": "/"}) }))
+	add(public, "GET", "/Environment/DefaultDirectoryBrowser", s.unlessSetUp(func(c *Ctx) error { return c.JSON(M{"Path": proc.Drives()[0]}) }))
 	add(public, "POST", "/Environment/ValidatePath", s.unlessSetUp(func(c *Ctx) error {
 		var b struct{ Path string }
 		if err := c.Body(&b); err != nil {
@@ -450,10 +455,12 @@ func (s *Server) virtualFolders(c *Ctx) error {
 	return c.JSON(out)
 }
 
+var fullPathHint = map[bool]string{true: `Use a full folder path, such as D:\Films.`, false: "Use a full folder path, starting with /."}[runtime.GOOS == "windows"]
+
 // CheckFolder makes sure a path is an existing absolute folder.
 func CheckFolder(p string) error {
 	if !filepath.IsAbs(p) {
-		return fail(400, "Use a full folder path, starting with /.")
+		return fail(400, fullPathHint)
 	}
 	fi, err := os.Stat(p)
 	if err != nil {

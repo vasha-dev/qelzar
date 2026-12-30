@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -72,6 +73,12 @@ type Episode struct {
 	Rating   float64   `json:"rating"`
 }
 
+// dropped reports whether the server hung up, which is usually a one-off.
+func dropped(err error) bool {
+	var op *net.OpError
+	return errors.Is(err, io.EOF) || (errors.As(err, &op) && op.Op == "read" && !op.Timeout())
+}
+
 func (m *Metadata) getJSON(ctx context.Context, u string, hdr http.Header, v any) error {
 	m.mu.Lock()
 	if m.cache == nil {
@@ -91,21 +98,25 @@ func (m *Metadata) getJSON(ctx context.Context, u string, hdr http.Header, v any
 		}
 		var res *http.Response
 		for try := 0; ; try++ {
-			if res, err = m.Client.Do(req); err != nil {
+			wait := time.Duration(2*(try+1)) * time.Second
+			if res, err = m.Client.Do(req); err == nil {
+				if res.StatusCode != http.StatusTooManyRequests || try == 3 {
+					break
+				}
+				res.Body.Close()
+			} else if dropped(err) && try < 2 {
+				wait /= 4
+			} else {
 				var ue *url.Error
 				if errors.As(err, &ue) {
 					return fmt.Errorf("%s: %w", req.URL.Host, ue.Err) // keep API keys out of messages
 				}
 				return err
 			}
-			if res.StatusCode != http.StatusTooManyRequests || try == 3 {
-				break
-			}
-			res.Body.Close()
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(time.Duration(2*(try+1)) * time.Second):
+			case <-time.After(wait):
 			}
 		}
 		defer res.Body.Close()

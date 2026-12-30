@@ -28,13 +28,13 @@ export function setup() {
   const finish = async (page) => { await refreshStatus(); location.hash = page; };
   const sites = async () => step(3, 'Where should qelzar look?', 'It searches the sites you add for whatever you request. Without one, nothing can be downloaded.',
     h('div', { class: 'panel' }, await readySites(() => finish('#/discover'))), button('Add a different site', () => finish('#/settings/sites')), button('Skip for now', () => finish('#/'), 'plain'));
-  const libraries = () => step(2, 'Where are your films?', 'Choose a folder. Downloads go there too, and you can add more folders later.', libraryForm(sites, true), button('Skip for now', sites, 'plain'));
+  const libraries = async () => step(2, 'Where are your films?', 'Choose a folder. Downloads go there too, and you can add more folders later.', await libraryForm(sites, true), button('Skip for now', sites, 'plain'));
   step(1, 'Create your account', 'It manages this server, and signs you in to Jellyfin apps as well.', h('form', { class: 'form', onsubmit: action(async (e) => {
     const v = Object.fromEntries(new FormData(e.target));
     await api('/Startup/User', { method: 'POST', body: { Name: v.name, Password: v.password } });
     await signIn(v.name, v.password);
     await api('/Startup/Complete', { method: 'POST' });
-    libraries();
+    await libraries();
   }) }, field('Name', h('input', { name: 'name', required: true, autocomplete: 'username', autocapitalize: 'off', autofocus: true })),
   field('Password', h('input', { name: 'password', type: 'password', required: true, minlength: 4, autocomplete: 'new-password' })), h('button', { class: 'primary' }, 'Continue')));
   return box;

@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 
+	"github.com/vasha-dev/qelzar/internal/proc"
 	"github.com/vasha-dev/qelzar/internal/release"
 	"github.com/vasha-dev/qelzar/internal/store"
 )
@@ -136,7 +136,7 @@ func (l *Library) scanLibrary(ctx context.Context, lib *store.Library, ch *chang
 				offline = append(offline, p)
 				return nil
 			}
-			if strings.HasPrefix(d.Name(), ".") && p != root {
+			if p != root && proc.Hidden(d) {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}
@@ -398,7 +398,7 @@ func (l *Library) Frame(ctx context.Context, it *store.Item, out string) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	at := fmt.Sprintf("%.2f", float64(it.Ticks)/1e7*0.2)
-	b, err := exec.CommandContext(ctx, l.FFmpeg, "-v", "error", "-y", "-ss", at, "-i", "file:"+it.Path, "-frames:v", "1", "-vf", "scale=640:-2", "file:"+out).CombinedOutput()
+	b, err := proc.CommandContext(ctx, l.FFmpeg, "-v", "error", "-y", "-ss", at, "-i", "file:"+it.Path, "-frames:v", "1", "-vf", "scale=640:-2", "file:"+out).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(b)))
 	}

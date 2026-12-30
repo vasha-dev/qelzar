@@ -51,6 +51,17 @@ func TestParseExtra(t *testing.T) {
 	}
 }
 
+func TestSafeName(t *testing.T) {
+	for in, want := range map[string]string{"Alien: What? (1/2)": "Alien What (1 2)", "Con": "_Con", "Conan": "Conan", "What...": "What", "???": "Unknown"} {
+		if got := SafeName(in); got != want {
+			t.Errorf("SafeName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if !IsExtra(`Film\Sample\a.mkv`) || !IsExtra("Film/sample.mkv") || IsExtra("Film/Samples of Life.mkv") {
+		t.Error("samples are not recognised")
+	}
+}
+
 func TestKey(t *testing.T) {
 	if Key("The Amélie & Friend's") != Key("Amelie and Friends") {
 		t.Errorf("%q != %q", Key("The Amélie & Friend's"), Key("Amelie and Friends"))

@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -23,6 +22,7 @@ import (
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
+	"github.com/vasha-dev/qelzar/internal/proc"
 	"github.com/vasha-dev/qelzar/internal/store"
 )
 
@@ -283,7 +283,7 @@ func (s *Server) extract(ctx context.Context, it *store.Item, index int, format 
 	tmp := out + ".tmp"
 	args = append(args, "-i", "file:"+in, "-map", sel, "-c:s", codec, "-f", mux, "file:"+tmp)
 	// Reading a whole film takes a while; finish even if the player gives up waiting.
-	b, err := exec.CommandContext(context.WithoutCancel(ctx), s.Lib.FFmpeg, args...).CombinedOutput()
+	b, err := proc.CommandContext(context.WithoutCancel(ctx), s.Lib.FFmpeg, args...).CombinedOutput()
 	if err != nil {
 		os.Remove(tmp)
 		return "", fmt.Errorf("extracting subtitles: %w: %s", err, strings.TrimSpace(string(b)))

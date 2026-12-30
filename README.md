@@ -1,8 +1,8 @@
 # qelzar
 
-A media server for Linux and WSL with a built-in downloader. Request a film or
-series, and qelzar searches your sites, picks a release, downloads it and files
-it in your library. Watch in the browser or in any Jellyfin app.
+A media server for Windows, Linux and WSL with a built-in downloader. Request a
+film or series, and qelzar searches your sites, picks a release, downloads it and
+files it in your library. Watch in the browser or in any Jellyfin app.
 
 One program, no database server, no separate torrent client. It speaks the
 Jellyfin 12.4 API but contains no Jellyfin code.
@@ -10,6 +10,36 @@ Jellyfin 12.4 API but contains no Jellyfin code.
 Only download what you have the right to.
 
 ## Install
+
+### Windows
+
+Run `qelzar-setup-VERSION.exe` on 64-bit Windows 10 or 11 (on an ARM PC: 11). It
+needs no administrator, and brings ffmpeg and the official Jellyfin web client
+with it. Your browser then opens for the setup.
+
+- The installer is not signed, so Windows may say it protected your PC. Choose
+  **More info**, then **Run anyway**. If Smart App Control blocks it instead,
+  that has to be turned off first (**Windows Security, App & browser control**);
+  Windows makes no exceptions for single programs.
+- When Windows asks about network access, allow it. Otherwise your TV and phone
+  cannot reach qelzar.
+
+qelzar has an icon next to the clock, perhaps behind the **^** arrow. Its menu
+opens qelzar, shows the log, decides whether it starts with Windows, and quits
+it. While something is downloading or playing, the PC does not go to sleep. To
+upgrade, run a newer installer; to remove it, use **Installed apps** in the
+Windows settings.
+
+Settings and unfinished downloads are in `%LOCALAPPDATA%\qelzar`. To back up,
+quit qelzar and copy `qelzar.db*` from there.
+
+To build the installer, on macOS or Linux with Go and NSIS:
+
+```sh
+./packaging/windows/build.sh    # writes dist/qelzar-setup-VERSION.exe
+```
+
+### Linux and WSL
 
 On Debian, Ubuntu, Rocky Linux (or AlmaLinux, RHEL) or WSL:
 
@@ -36,7 +66,7 @@ repository and EPEL.
 | Port and other options | `/etc/default/qelzar`, then `sudo systemctl restart qelzar` |
 | Backup | stop the service, then copy `/var/lib/qelzar/qelzar.db*` |
 
-### Other devices and WSL
+#### WSL and other devices
 
 WSL needs systemd: put `systemd=true` under `[boot]` in `/etc/wsl.conf`, then run
 `wsl --shutdown` in Windows.
@@ -56,9 +86,13 @@ and allow the port in an administrator PowerShell:
 New-NetFirewallHyperVRule -Name qelzar -DisplayName qelzar -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8096
 ```
 
-Windows drives are under `/mnt`, such as `/mnt/d/Films`. While a download is
-being shared it exists twice if the library is on another drive than
-`/var/lib/qelzar`; the sharing limits are under **Settings, Downloads**.
+Windows drives are under `/mnt`, such as `/mnt/d/Films`.
+
+### Good to know
+
+While a download is being shared it exists twice if the library is on another
+drive than qelzar's own data; the sharing limits are under **Settings,
+Downloads**.
 
 Do not expose the port to the internet directly. Use a VPN such as Tailscale or
 WireGuard, or a reverse proxy with HTTPS.

@@ -3,15 +3,17 @@ package jellyfin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"strconv"
 	"strings"
-	"syscall"
+	"time"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 
 	"github.com/vasha-dev/qelzar/internal/library"
+	"github.com/vasha-dev/qelzar/internal/proc"
 )
 
 func isLoopback(ip string) bool { p := net.ParseIP(ip); return p != nil && p.IsLoopback() }
@@ -22,12 +24,11 @@ func isPrivate(ip string) bool {
 }
 
 func diskSpace(path string) (free, used int64) {
-	var st syscall.Statfs_t
-	if syscall.Statfs(path, &st) != nil {
+	free, used, err := proc.Space(path)
+	if err != nil {
 		return -1, -1
 	}
-	bs := int64(st.Bsize)
-	return int64(st.Bavail) * bs, int64(st.Blocks-st.Bfree) * bs
+	return free, used
 }
 
 // Discover answers apps that look for a server on the local network.
@@ -40,8 +41,12 @@ func (s *Server) Discover(ctx context.Context, port int) error {
 	buf := make([]byte, 1024)
 	for {
 		n, from, err := pc.ReadFrom(buf)
-		if err != nil {
+		if errors.Is(err, net.ErrClosed) {
 			return ctx.Err()
+		}
+		if err != nil { // on Windows, a message that is too long is an error
+			time.Sleep(50 * time.Millisecond)
+			continue
 		}
 		if !strings.Contains(strings.ToLower(string(buf[:n])), "who is jellyfinserver?") {
 			continue

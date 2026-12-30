@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vasha-dev/qelzar/internal/proc"
 	"github.com/vasha-dev/qelzar/internal/release"
 	"github.com/vasha-dev/qelzar/internal/store"
 )
@@ -63,7 +64,7 @@ type probeOut struct {
 func (l *Library) Probe(ctx context.Context, it *store.Item) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, l.FFprobe, "-v", "error", "-of", "json",
+	out, err := proc.CommandContext(ctx, l.FFprobe, "-v", "error", "-of", "json",
 		"-show_format", "-show_streams", "-show_chapters", "file:"+it.Path).Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {

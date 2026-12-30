@@ -199,6 +199,10 @@ summary .icon { transition: rotate .15s; color: var(--muted); }
 details[open] summary .icon { rotate: 90deg; }
 details[open] summary { margin-bottom: 18px; }
 
+.folders { display: grid; gap: 1px; max-height: 46vh; overflow-y: auto; margin: 0 -8px; scrollbar-width: thin; }
+.folder { justify-content: flex-start; height: auto; min-height: 44px; padding: 9px 14px; border-radius: var(--radius); background: none; font-weight: 500; white-space: normal; text-align: left; }
+.folder .icon { color: var(--muted); }
+
 /* Setup and sign-in */
 .gate { min-height: 100vh; display: grid; place-content: center; padding: 28px 20px; grid-template-columns: minmax(0, 440px); }
 .gate .brand { padding: 0 0 30px; font-size: 25px; }
