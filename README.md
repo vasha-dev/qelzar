@@ -13,9 +13,11 @@ Only download what you have the right to.
 
 ### Windows
 
-Run `qelzar-setup-VERSION.exe` on 64-bit Windows 10 or 11 (on an ARM PC: 11). It
-needs no administrator, and brings ffmpeg and the official Jellyfin web client
-with it. Your browser then opens for the setup.
+Download `qelzar-setup-VERSION.exe` from the
+[latest release](https://github.com/vasha-dev/qelzar/releases/latest) and run it
+on 64-bit Windows 10 or 11 (on an ARM PC: 11). It needs no administrator, and
+brings ffmpeg and the official Jellyfin web client with it. Your browser then
+opens for the setup.
 
 - The installer is not signed, so Windows may say it protected your PC. Choose
   **More info**, then **Run anyway**. If Smart App Control blocks it instead,
@@ -44,18 +46,21 @@ To build the installer, on macOS or Linux with Go and NSIS:
 On Debian, Ubuntu, Rocky Linux (or AlmaLinux, RHEL) or WSL:
 
 ```sh
-git clone https://github.com/vasha-dev/qelzar
-cd qelzar
-sudo ./packaging/install.sh
+curl -fL https://github.com/vasha-dev/qelzar/releases/latest/download/qelzar-linux-$(uname -m).tar.gz | tar xz
+sudo ./qelzar-linux/install.sh
 ```
 
 Then open <http://localhost:8096>. Setup asks for an account and a folder for
 your films; after that, add at least one site.
 
-The script installs ffmpeg, builds qelzar, fetches the official Jellyfin web
-client and starts a service that runs as you, so it can write to your media
-folders. Run it again after `git pull` to upgrade. `--uninstall` removes
-everything except your data in `/var/lib/qelzar`.
+The script installs ffmpeg and qelzar, fetches the official Jellyfin web client
+and starts a service that runs as you, so it can write to your media folders. To
+upgrade, run both commands again. `--uninstall` removes everything except your
+data in `/var/lib/qelzar`.
+
+To install from source instead, clone this repository and run
+`sudo ./packaging/install.sh`; it fetches a Go compiler if there is none.
+`./packaging/linux/build.sh` builds the packages.
 
 On Rocky and its relatives, ffmpeg comes from RPM Fusion; the script adds that
 repository and EPEL.

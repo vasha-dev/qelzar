@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Installs, upgrades or removes qelzar as a systemd service on Debian, Ubuntu,
-# Rocky Linux and its relatives, and WSL. Run it from the repository:
+# Rocky Linux and its relatives, and WSL. In a downloaded package it installs
+# the program next to it; in the repository it builds qelzar first.
 #
-#   sudo ./packaging/install.sh                 install or upgrade
-#   sudo ./packaging/install.sh --user NAME     run the service as NAME
-#   sudo ./packaging/install.sh --no-jellyfin-web
-#   sudo ./packaging/install.sh --uninstall     remove, but keep the data
+#   sudo ./install.sh                 install or upgrade
+#   sudo ./install.sh --user NAME     run the service as NAME
+#   sudo ./install.sh --no-jellyfin-web
+#   sudo ./install.sh --uninstall     remove, but keep the data
 set -euo pipefail
 
 GO_MIN=1.27
@@ -31,7 +32,7 @@ while [ $# -gt 0 ]; do
     --user) run_as=${2:?--user needs a name}; shift ;;
     --no-jellyfin-web) web=0 ;;
     --uninstall) remove=1 ;;
-    -h|--help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
   shift
@@ -55,8 +56,14 @@ fi
 id "$run_as" >/dev/null 2>&1 || die "there is no user named $run_as"
 group=$(id -gn "$run_as")
 
-repo=$(cd "$(dirname "$0")/.." && pwd)
-[ -f "$repo/go.mod" ] || die "run this script from the qelzar repository"
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(dirname "$here")
+ready=0
+if [ -f "$here/qelzar" ]; then
+  ready=1
+elif [ ! -f "$repo/go.mod" ]; then
+  die "the program is missing next to this script; unpack the whole package"
+fi
 tmp=$(mktemp -d -p /var/tmp) # on disk: /tmp is often a small part of memory
 trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
@@ -94,24 +101,29 @@ fetch() { # url sha256 file
   echo "$2  $3" | sha256sum -c --quiet - || die "the download from $1 is damaged"
 }
 
-go=$(command -v go || true)
-have=$([ -n "$go" ] && "$go" env GOVERSION 2>/dev/null | sed 's/^go//' || true)
-if [ -z "$have" ] || [ "$(printf '%s\n%s\n' "$GO_MIN" "$have" | sort -V | head -1)" != "$GO_MIN" ]; then
-  case $(uname -m) in
-    x86_64) arch=amd64 sha=$GO_SHA_amd64 ;;
-    aarch64) arch=arm64 sha=$GO_SHA_arm64 ;;
-    *) die "no Go download for $(uname -m); install Go $GO_MIN or newer first" ;;
-  esac
-  say "Fetching the Go compiler (used once, then deleted)"
-  fetch "https://go.dev/dl/go$GO_VERSION.linux-$arch.tar.gz" "$sha" "$tmp/go.tgz"
-  tar -xzf "$tmp/go.tgz" -C "$tmp"
-  go=$tmp/go/bin/go
-fi
+if [ $ready = 1 ]; then
+  install -m 755 "$here/qelzar" "$tmp/qelzar"
+  "$tmp/qelzar" -version >/dev/null 2>&1 || die "this package is not for $(uname -m) processors"
+else
+  go=$(command -v go || true)
+  have=$([ -n "$go" ] && "$go" env GOVERSION 2>/dev/null | sed 's/^go//' || true)
+  if [ -z "$have" ] || [ "$(printf '%s\n%s\n' "$GO_MIN" "$have" | sort -V | head -1)" != "$GO_MIN" ]; then
+    case $(uname -m) in
+      x86_64) arch=amd64 sha=$GO_SHA_amd64 ;;
+      aarch64) arch=arm64 sha=$GO_SHA_arm64 ;;
+      *) die "no Go download for $(uname -m); install Go $GO_MIN or newer first" ;;
+    esac
+    say "Fetching the Go compiler (used once, then deleted)"
+    fetch "https://go.dev/dl/go$GO_VERSION.linux-$arch.tar.gz" "$sha" "$tmp/go.tgz"
+    tar -xzf "$tmp/go.tgz" -C "$tmp"
+    go=$tmp/go/bin/go
+  fi
 
-say "Building qelzar"
-version=$(git -c safe.directory="$repo" -C "$repo" describe --tags --always --dirty 2>/dev/null || echo dev)
-(cd "$repo" && HOME=$tmp GOPATH=$tmp/path GOCACHE=$tmp/cache GOTOOLCHAIN=local CGO_ENABLED=0 \
-  "$go" build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o "$tmp/qelzar" .)
+  say "Building qelzar"
+  version=$(git -c safe.directory="$repo" -C "$repo" describe --tags --always --dirty 2>/dev/null || echo dev)
+  (cd "$repo" && HOME=$tmp GOPATH=$tmp/path GOCACHE=$tmp/cache GOTOOLCHAIN=local CGO_ENABLED=0 \
+    "$go" build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o "$tmp/qelzar" .)
+fi
 
 if [ $web = 1 ] && [ "$(cat "$LIB/jellyfin-web/.version" 2>/dev/null)" != "$WEB_VERSION" ]; then
   say "Fetching the official Jellyfin web client $WEB_VERSION"
@@ -192,7 +204,7 @@ for _ in $(seq 50); do
   if curl -fs -o /dev/null "http://127.0.0.1:$port/System/Ping"; then
     say "qelzar is running. Open http://localhost:$port to set it up."
     [ $wsl = 1 ] || printf 'From other devices: http://%s:%s\n' "$(hostname -I | awk '{print $1}')" "$port"
-    [ $wsl = 1 ] && printf 'To reach it from your TV or phone, see "Other devices and WSL" in the README.\n'
+    [ $wsl = 1 ] && printf 'To reach it from your TV or phone, see "WSL and other devices" at https://github.com/vasha-dev/qelzar.\n'
     if systemctl is-active -q firewalld; then
       printf 'The firewall blocks other devices. To let them in:\n  sudo firewall-cmd --permanent --add-port=%s/tcp --add-port=7359/udp && sudo firewall-cmd --reload\n' "$port"
     fi
