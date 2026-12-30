@@ -159,6 +159,9 @@ func (a *App) routes(route func(string, access, func(*call) (any, error))) {
 	})
 
 	// Finding titles
+	route("GET /qelzar/ready", user, func(c *call) (any, error) {
+		return map[string]bool{"library": len(a.Store.Libraries()) > 0, "site": a.dl.HasSite(), "request": len(a.dl.Requests()) > 0}, nil
+	})
 	route("GET /qelzar/search", user, func(c *call) (any, error) {
 		q := strings.TrimSpace(c.r.FormValue("q"))
 		if q == "" {
@@ -210,11 +213,27 @@ func (a *App) routes(route func(string, access, func(*call) (any, error))) {
 		for _, p := range d.People[:min(len(d.People), 12)] {
 			people = append(people, map[string]string{"name": p.Name, "role": p.Role, "image": p.Image})
 		}
-		return map[string]any{"title": a.annotate([]library.Title{d.Title})[0], "tagline": d.Tagline, "genres": d.Genres, "status": d.Status, "seasons": order, "people": people}, nil
+		return map[string]any{"title": a.annotate([]library.Title{d.Title})[0], "tagline": d.Tagline, "genres": d.Genres, "status": d.Status, "seasons": order, "people": people, "hasSite": a.dl.HasSite()}, nil
 	})
 
 	// Requests
-	route("GET /qelzar/requests", user, func(c *call) (any, error) { return a.dl.Requests(), nil })
+	route("GET /qelzar/requests", user, func(c *call) (any, error) {
+		// With the library item, so that the UI can offer to play what has arrived.
+		type request struct {
+			downloads.Request
+			ItemID string `json:"itemId,omitempty"`
+		}
+		rs := a.dl.Requests()
+		ts := make([]library.Title, len(rs))
+		for i, r := range rs {
+			ts[i] = library.Title{Provider: r.Provider, ID: r.ProviderID, Kind: r.Kind, Name: r.Title, Year: r.Year}
+		}
+		out := make([]request, len(rs))
+		for i, t := range a.annotate(ts) {
+			out[i] = request{rs[i], t.ItemID}
+		}
+		return out, nil
+	})
 	route("POST /qelzar/requests", user, func(c *call) (any, error) {
 		var b struct {
 			Kind, Provider, ID string

@@ -371,6 +371,9 @@ type liveSite struct {
 	site *sites.Site
 }
 
+// HasSite reports whether there is any site to search.
+func (m *Manager) HasSite() bool { return len(m.enabledSites()) > 0 }
+
 func (m *Manager) enabledSites() []liveSite {
 	m.mu.Lock()
 	defer m.mu.Unlock()

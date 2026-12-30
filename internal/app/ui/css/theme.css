@@ -1,31 +1,40 @@
 /*
  * The look of qelzar in one place. Change these values to restyle everything;
- * layout rules live in app.css.
+ * layout rules live in app.css, the video player in player.css.
+ *
+ * The palette is film's own teal and orange. Orange means progress and "you are
+ * here", nothing else; the artwork brings the rest of the colour.
  */
+@font-face { font-family: Onest; src: url(/fonts/onest-latin.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD; }
+@font-face { font-family: Onest; src: url(/fonts/onest-latin-ext.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113; }
+@font-face { font-family: Onest; src: url(/fonts/onest-cyrillic.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+
 :root {
-  --bg: #101312;
-  --surface: #191d1b;
-  --surface-2: #232826;
-  --line: #313835;
-  --text: #ecefe9;
-  --muted: #9aa39d;
-  --accent: #f0b23e;
-  --on-accent: #1a1405;
-  --good: #7cc48d;
-  --bad: #ef8a75;
+  --bg: #0e1a1f;
+  --surface: #16252b;
+  --raised: #20333a;
+  --line: rgb(200 230 235 / .12);
+  --text: #f1f5f2;
+  --muted: #9fb3b6;
+  --accent: #ff9d5c;
+  --good: #86dbb0;
+  --wait: #ffd27a;
+  --bad: #ff9a94;
 
-  --font: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
-  --font-display: "Avenir Next Condensed", "Barlow Condensed", "Roboto Condensed", "Arial Narrow", var(--font);
+  /* The main button on a page */
+  --primary: #f5efe4;
+  --on-primary: #14211f;
 
-  --radius: 6px;
-  --poster: 158px;
-  --gap: 18px;
-  --page: clamp(16px, 4vw, 56px);
+  --font: Onest, "Segoe UI", system-ui, -apple-system, sans-serif;
+
+  --radius: 12px;       /* posters, fields */
+  --radius-panel: 18px; /* larger surfaces */
+  --poster: 172px;
+  --gap: 20px;
+  --page: clamp(16px, 3vw, 44px);
+  --side: 224px;
 }
 
-@media (max-width: 640px) {
-  :root {
-    --poster: 112px;
-    --gap: 12px;
-  }
+@media (max-width: 760px) {
+  :root { --poster: 122px; --gap: 12px; }
 }

@@ -103,8 +103,9 @@ without a build step.
 
 | | |
 |---|---|
-| Colours, fonts, sizes | `css/theme.css` |
-| Layout | `css/app.css` |
+| Colours, font, sizes | `css/theme.css` |
+| Layout | `css/app.css`, and `css/player.css` for the video player |
+| Frame: menu, search, account | `js/app.js` |
 | Pages | `js/pages/` |
 
 To try changes without rebuilding, point `QELZAR_UI` at a folder and reload the
@@ -127,4 +128,6 @@ go test ./...
 | `internal/downloads` | requests, picking, torrents, import |
 | `internal/app` | qelzar's own API and web UI |
 
-Includes [hls.js](https://github.com/video-dev/hls.js) (Apache 2.0).
+Includes [hls.js](https://github.com/video-dev/hls.js) (Apache 2.0),
+[Lucide](https://lucide.dev) icons (ISC) and the
+[Onest](https://github.com/googlefonts/onest) font (OFL).

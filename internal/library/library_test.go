@@ -2,10 +2,12 @@ package library
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vasha-dev/qelzar/internal/store"
@@ -14,6 +16,31 @@ import (
 type offline struct{}
 
 func (offline) RoundTrip(*http.Request) (*http.Response, error) { return nil, http.ErrServerClosed }
+
+type answers []string
+
+func (a *answers) RoundTrip(r *http.Request) (*http.Response, error) {
+	body := (*a)[0]
+	*a = (*a)[1:]
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+// Wikipedia sends long answers in parts, and some films only have their year in
+// the title of the page.
+func TestWikipediaSearch(t *testing.T) {
+	web := &answers{
+		`{"continue":{"excontinue":2,"continue":"||"},"query":{"pages":[{"pageid":1,"index":2,"title":"Bunny"},{"pageid":2,"index":1,"title":"Metropolis (1927 film)","description":"German silent film"},{"pageid":3,"index":3,"title":"Bunny (soundtrack)","description":"2008 film soundtrack"}]}}`,
+		`{"continue":{"gsroffset":15},"query":{"pages":[{"pageid":1,"index":2,"title":"Bunny","description":"2008 short film","extract":"About a bunny."}]}}`,
+	}
+	m := &Metadata{Key: func() string { return "" }, Client: &http.Client{Transport: web}}
+	got, err := m.Search(context.Background(), "x", "movie", 0)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if got[0].Name != "Metropolis" || got[0].Year != 1927 || got[1].Name != "Bunny" || got[1].Year != 2008 || got[1].Overview != "About a bunny." {
+		t.Errorf("films = %+v", got)
+	}
+}
 
 func TestScan(t *testing.T) {
 	for _, p := range []string{"ffmpeg", "ffprobe"} {

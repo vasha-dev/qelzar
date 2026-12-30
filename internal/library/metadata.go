@@ -603,8 +603,20 @@ var (
 	reTags   = regexp.MustCompile(`<[^>]+>`)
 )
 
+func (p *wikiPage) merge(q wikiPage) {
+	for dst, src := range map[*string]string{&p.Description: q.Description, &p.Extract: q.Extract, &p.Original.Source: q.Original.Source, &p.Thumbnail.Source: q.Thumbnail.Source} {
+		if *dst == "" {
+			*dst = src
+		}
+	}
+}
+
 func (p wikiPage) film() (Title, bool) {
 	m := reFilm.FindStringSubmatch(p.Description)
+	if m == nil {
+		// "Metropolis (1927 film)" is only described as a "German silent film".
+		m = reFilm.FindStringSubmatch(reParens.FindString(p.Title))
+	}
 	if m == nil || reFilmX.MatchString(p.Description) {
 		return Title{}, false
 	}
@@ -621,12 +633,37 @@ func (m *Metadata) wiki(ctx context.Context, q url.Values) ([]wikiPage, error) {
 		"exintro": "1", "explaintext": "1", "exlimit": "20", "piprop": "original|thumbnail", "pithumbsize": "500", "pilicense": "any", "pilimit": "20", "redirects": "1"} {
 		q.Set(k, v)
 	}
-	var r struct{ Query struct{ Pages []wikiPage } }
-	if err := m.getJSON(ctx, "https://en.wikipedia.org/w/api.php?"+q.Encode(), nil, &r); err != nil {
-		return nil, err
+	// Long answers come in parts, each with some of the fields of some pages.
+	byID := map[int]*wikiPage{}
+	for range 5 {
+		var r struct {
+			Continue map[string]any
+			Query    struct{ Pages []wikiPage }
+		}
+		if err := m.getJSON(ctx, "https://en.wikipedia.org/w/api.php?"+q.Encode(), nil, &r); err != nil {
+			return nil, err
+		}
+		for _, p := range r.Query.Pages {
+			if old := byID[p.PageID]; old != nil {
+				old.merge(p)
+			} else {
+				byID[p.PageID] = &p
+			}
+		}
+		// "gsroffset" would lead to the next page of results, which is not wanted.
+		if r.Continue == nil || r.Continue["gsroffset"] != nil {
+			break
+		}
+		for k, v := range r.Continue {
+			q.Set(k, fmt.Sprint(v))
+		}
 	}
-	sort.Slice(r.Query.Pages, func(i, j int) bool { return r.Query.Pages[i].Index < r.Query.Pages[j].Index })
-	return r.Query.Pages, nil
+	pages := []wikiPage{}
+	for _, p := range byID {
+		pages = append(pages, *p)
+	}
+	sort.Slice(pages, func(i, j int) bool { return pages[i].Index < pages[j].Index })
+	return pages, nil
 }
 
 func (m *Metadata) wikiSearch(ctx context.Context, q string, yr int) ([]Title, error) {

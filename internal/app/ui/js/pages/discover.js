@@ -1,69 +1,38 @@
 import { api, qz, session } from '../api.js';
-import { h, action, art, button, empty, link, mediaCard, section, stateText, strip, titleCard, toast } from '../dom.js';
-
-let last = ''; // keeps the search when coming back from a title
+import { h, chips, empty, mediaCard, section, strip, titleCard } from '../dom.js';
 
 export async function discover() {
-  const results = h('div', { class: 'stack' });
-  const input = h('input', { type: 'search', name: 'q', placeholder: 'Film or series', 'aria-label': 'Film or series', value: last, autocomplete: 'off' });
-
-  async function popular() {
-    const [films, series] = await Promise.all(['movie', 'series'].map((kind) => qz('popular', { query: { kind } }).catch(() => [])));
-    results.replaceChildren(
-      films.length ? section('Popular films', strip(films.map(titleCard))) : '',
-      series.length ? section('Series on now', strip(series.map(titleCard))) : '',
-      !films.length && session.isAdmin ? h('p', { class: 'muted' }, 'Add a free TMDB key under ', h('a', { href: '#/settings/server', style: 'text-decoration:underline' }, 'Settings, Server'), ' to see popular films and better artwork.') : '');
-  }
-
-  async function search() {
-    const q = last = input.value.trim();
-    if (!q) return popular();
-    results.replaceChildren(h('p', { class: 'muted' }, 'Searching'));
-    const [web, own] = await Promise.all([qz('search', { query: { q } }), api('/Items', { query: { userId: session.user.Id, searchTerm: q, includeItemTypes: 'Movie,Series,Episode', limit: 12 } })]);
-    if (q !== last) return;
-    results.replaceChildren(
-      own.Items.length ? section('In your library', strip(own.Items.map((i) => mediaCard(i)))) : '',
-      web.length ? section('Request', h('div', { class: 'grid' }, web.map(titleCard)))
-        : empty(`Nothing found for "${q}"`, 'Check the spelling, or try the original title.'));
-  }
-
-  await search();
-  return h('div', { class: 'stack' }, h('h1', null, 'Discover'),
-    h('form', { class: 'row', role: 'search', style: 'max-width:560px;margin-bottom:18px', onsubmit: action(search) }, h('div', { class: 'grow' }, input), h('button', { class: 'primary' }, 'Search')), results);
+  const [films, series] = await Promise.all(['movie', 'series'].map((kind) => qz('popular', { query: { kind } }).catch(() => [])));
+  const el = h('div', null, h('div', { style: 'padding:12px 0 28px' }, h('h1', null, 'Discover'), h('p', { class: 'muted', style: 'margin-top:8px' }, 'Pick something and qelzar gets it for you. Looking for a certain title? Search at the top.')),
+    films.length > 0 && section('Popular films', strip(films.map(titleCard))),
+    series.length > 0 && section('Series airing now', h('div', { class: 'grid' }, series.map(titleCard))),
+    !films.length && !series.length && empty('compass', 'No suggestions right now', 'The film databases cannot be reached. Searching may still work.'),
+    !films.length && series.length > 0 && session.isAdmin && h('p', { class: 'panel muted' }, 'For popular films and better artwork, add a free TMDB key in ', h('a', { class: 'link', href: '#/settings/server' }, 'Settings, Server'), '.'));
+  return { el, title: 'Discover', tint: films[0]?.poster || series[0]?.poster };
 }
 
-export async function title(kind, provider, id) {
-  const d = await qz('title', { query: { kind, provider, id } });
-  const t = d.title;
-  const seasons = (d.seasons || []).filter((s) => s.number > 0 || s.aired);
-  const boxes = seasons.filter((s) => s.number > 0).map((s) => h('input', { type: 'checkbox', value: String(s.number), checked: true }));
-  const real = seasons.filter((s) => s.number > 0);
+let kind = '';
 
-  const request = async (list) => {
-    await qz('requests', { method: 'POST', body: { kind, provider, id, seasons: list } });
-    toast(`${t.name} was requested.`);
-    location.hash = '#/activity';
+// Everything that matches, first what is already here.
+export async function search(q = '') {
+  if (!q.trim()) return discover();
+  const [own, web] = await Promise.all([
+    api('/Items', { query: { userId: session.user.Id, searchTerm: q, includeItemTypes: 'Movie,Series,Episode,Video', limit: 40 } }),
+    qz('search', { query: { q } }).catch(() => []),
+  ]);
+  const box = h('div');
+  const draw = () => {
+    const mine = own.Items.filter((i) => !kind || (kind === 'movie' ? ['Movie', 'Video'] : ['Series', 'Episode']).includes(i.Type));
+    const titles = mine.filter((i) => i.Type !== 'Episode');
+    const episodes = mine.filter((i) => i.Type === 'Episode');
+    const get = web.filter((t) => (!kind || t.kind === kind) && !(t.state === 'available' && t.itemId));
+    box.replaceChildren(...[
+      titles.length > 0 && section('In your library', strip(titles.map((i) => mediaCard(i)))),
+      episodes.length > 0 && section('Episodes', strip(episodes.map((i) => mediaCard(i, { wide: true })), 'wide')),
+      get.length > 0 && section(titles.length ? 'More to request' : 'Available to request', h('div', { class: 'grid' }, get.map(titleCard))),
+      !mine.length && !get.length && empty('search', `Nothing found for "${q}"`, 'Check the spelling, or try the original title.')].filter(Boolean));
   };
-  let controls;
-  if (t.state && !(kind === 'series' && t.state === 'available' && !t.requestId)) {
-    controls = h('div', { class: 'actions' }, h('span', { class: 'row' }, stateText[t.state]), t.itemId ? link('Open in library', `#/item/${t.itemId}`, 'primary') : link('See progress', '#/activity'));
-  } else if (kind === 'movie') {
-    controls = h('div', { class: 'actions' }, button('Request', () => request([]), 'primary'));
-  } else {
-    controls = h('div', null,
-      h('div', { class: 'actions' }, button('Request whole series', () => request([]), 'primary'), t.itemId && link('Open in library', `#/item/${t.itemId}`)),
-      h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Includes new episodes as they air. Episodes you already have are skipped.'),
-      real.length > 1 && h('form', { onsubmit: action(() => {
-        const list = boxes.filter((b) => b.checked).map((b) => Number(b.value));
-        if (!list.length) throw new Error('Choose at least one season.');
-        return request(list);
-      }) }, h('fieldset', { class: 'seasons' }, h('legend', null, 'Or choose seasons'),
-        real.map((s, i) => h('label', { class: 'check' }, boxes[i], h('span', null, s.name || `Season ${s.number}`), h('span', { class: 'muted' }, `${s.episodes} episodes`))),
-        h('div', null, h('button', null, 'Request these seasons')))));
-  }
-  return h('div', null, h('div', { class: 'hero' }, t.backdrop && h('img', { class: 'back', src: t.backdrop, alt: '' }), art(t.poster, t.name),
-    h('div', { class: 'info' }, h('h1', null, t.name),
-      h('div', { class: 'facts' }, [t.year, kind === 'series' ? d.status : null, t.rating && `${t.rating.toFixed(1)} / 10`, d.genres?.join(', ')].filter(Boolean).map((x) => h('span', null, String(x)))),
-      d.tagline && h('p', { class: 'muted' }, d.tagline), h('p', null, t.overview || 'No description.'), controls)),
-    d.people?.length > 0 && section('Cast', strip(d.people.map((p) => h('div', { class: 'card' }, art(p.image, p.name), h('div', { class: 'name' }, p.name), h('div', { class: 'sub' }, p.role))))));
+  draw();
+  return { title: `Search: ${q}`, tint: web[0]?.poster, el: h('div', { class: 'stack', style: 'gap:24px;padding-top:12px' },
+    h('div', { class: 'row', style: 'justify-content:space-between' }, h('h1', { class: 'break' }, q), chips([['', 'All'], ['movie', 'Films'], ['series', 'Series']], kind, (v) => { kind = v; draw(); }, 'Kind')), box) };
 }
