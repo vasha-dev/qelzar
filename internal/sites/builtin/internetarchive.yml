@@ -1,0 +1,60 @@
+---
+id: internetarchive
+name: Internet Archive
+description: "Public domain and freely licensed films, TV and video at archive.org"
+type: public
+requestDelay: 1
+links:
+  - https://archive.org/
+
+caps:
+  categorymappings:
+    - {id: movies, cat: Movies, desc: "Moving images"}
+    - {id: movies, cat: TV, desc: "Moving images"}
+
+settings:
+  - name: sort
+    type: select
+    label: Sort by
+    default: downloads
+    options:
+      downloads: Most downloaded
+      publicdate: Newest
+
+search:
+  paths:
+    - path: advancedsearch.php
+      response:
+        type: json
+  inputs:
+    q: "title:({{ .Keywords }}) AND mediatype:(movies) AND format:(\"Archive BitTorrent\")"
+    $raw: "fl[]=identifier&fl[]=title&fl[]=btih&fl[]=item_size&fl[]=publicdate&fl[]=year"
+    "sort[]": "{{ .Config.sort }} desc"
+    rows: 50
+    output: json
+  rows:
+    selector: response.docs
+  fields:
+    id:
+      selector: identifier
+    year:
+      selector: year
+      optional: true
+    title:
+      selector: title
+    title|append:
+      text: "{{ if .Result.year }} ({{ .Result.year }}){{ end }}"
+    details:
+      text: "https://archive.org/details/{{ .Result.id }}"
+    download:
+      text: "https://archive.org/download/{{ .Result.id }}/{{ .Result.id }}_archive.torrent"
+    infohash:
+      selector: btih
+    size:
+      selector: item_size
+    date:
+      selector: publicdate
+      optional: true
+    # Every torrent is also served by the Archive's own web servers.
+    seeders:
+      text: 1

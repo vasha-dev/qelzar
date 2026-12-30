@@ -1,0 +1,5 @@
+/qelzar
+/dist/
+/data/
+*.test
+.DS_Store

@@ -1,0 +1,31 @@
+/*
+ * The look of qelzar in one place. Change these values to restyle everything;
+ * layout rules live in app.css.
+ */
+:root {
+  --bg: #101312;
+  --surface: #191d1b;
+  --surface-2: #232826;
+  --line: #313835;
+  --text: #ecefe9;
+  --muted: #9aa39d;
+  --accent: #f0b23e;
+  --on-accent: #1a1405;
+  --good: #7cc48d;
+  --bad: #ef8a75;
+
+  --font: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+  --font-display: "Avenir Next Condensed", "Barlow Condensed", "Roboto Condensed", "Arial Narrow", var(--font);
+
+  --radius: 6px;
+  --poster: 158px;
+  --gap: 18px;
+  --page: clamp(16px, 4vw, 56px);
+}
+
+@media (max-width: 640px) {
+  :root {
+    --poster: 112px;
+    --gap: 12px;
+  }
+}
